@@ -1118,6 +1118,14 @@ fun AurisNavHost(
                 return@composable
             }
 
+            DisposableEffect(previewId) {
+                onDispose {
+                    // Transient preview maps are keyed by previewId; drop them on any back path, including system back.
+                    previewItems.remove(previewId)
+                    previewUnits.remove(previewId)
+                }
+            }
+
             val viewModel: MediaDetailViewModel = viewModel(
                 key = "preview-$previewId",
                 factory = MediaDetailViewModel.previewFactory(
@@ -1159,7 +1167,10 @@ fun AurisNavHost(
                 bottomPadding = 32.dp + WindowInsets.navigationBars
                     .asPaddingValues()
                     .calculateBottomPadding(),
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    // Pop; DisposableEffect above drops the transient preview state on disposal.
+                    navController.popBackStack()
+                },
             )
         }
     }

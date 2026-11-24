@@ -189,6 +189,7 @@ class MediaDetailPreviewTest {
         val existing = savedRow()
         val model = createPreview(existing = existing)
 
+        // Real-time timeout: see ccbda1c; the test dispatcher's virtual clock won't fire withTimeout on a stuck flow.
         val state = withContext(Dispatchers.Default) {
             withTimeout(5000) { model.state.first { it.isSaved } }
         }
@@ -358,6 +359,7 @@ class MediaDetailPreviewTest {
     @Test fun unitClickEnabledForAlreadySavedPreview() = runTest {
         val existing = savedRow()
         val model = createPreview(existing = existing)
+        // Real-time timeout: see ccbda1c; virtual clock won't fire withTimeout on a stuck flow.
         withContext(Dispatchers.Default) {
             withTimeout(5000) { model.state.first { it.isSaved && it.units.isNotEmpty() } }
         }
@@ -369,6 +371,28 @@ class MediaDetailPreviewTest {
             onPlay = { _, _ -> played = true },
         )
         assertTrue("saved preview must not be inert", played)
+    }
+
+    @Test fun previewAnimeUnitClickPlaysWithoutSaving() = runTest {
+        val model = createPreview(mediaType = MediaType.ANIME)
+        // Real-time timeout: see ccbda1c; virtual clock won't fire withTimeout on a stuck flow.
+        withContext(Dispatchers.Default) {
+            withTimeout(5000) { model.state.first { it.units.isNotEmpty() } }
+        }
+        assertFalse(model.state.value.isSaved)
+
+        var played = false
+        var navigatedIndex: Int? = null
+        model.onUnitClick(
+            unit = model.state.value.units.first(),
+            onNavigateToUnit = { navigatedIndex = it },
+            onPlay = { _, _ -> played = true },
+        )
+        assertTrue("unsaved anime preview must play", played)
+        assertNull(navigatedIndex)
+        assertTrue("transient play must not upsert", upserts.isEmpty())
+        assertEquals(0, updateProgressCalls)
+        assertEquals(0, updateUnitProgressCalls)
     }
 
     private fun savedRow() = LibraryEntryEntity(
