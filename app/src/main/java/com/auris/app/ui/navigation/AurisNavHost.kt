@@ -184,6 +184,15 @@ fun AurisNavHost(
     var activePlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var openedPlaylistFromLibrary by rememberSaveable { mutableStateOf(false) }
 
+    val currentRoute = activeEntry.value?.destination?.route
+    // Leaving the Music tab must not leave a local playlist detail open over another screen.
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != TopLevelDestination.MUSIC.route) {
+            activePlaylistId = null
+            openedPlaylistFromLibrary = false
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = TopLevelDestination.HOME.route,

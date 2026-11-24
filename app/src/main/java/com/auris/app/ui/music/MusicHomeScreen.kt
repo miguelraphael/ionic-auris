@@ -49,7 +49,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.auris.app.ui.components.FloatingNavigationLayout
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,8 +127,8 @@ fun MusicHomeScreen(
      */
     onPlayTracks: (List<MusicRow>, Int) -> Unit = { rows, index -> rows.getOrNull(index)?.let { onPlay(it) } },
     selectedPlaylistId: String? = null,
-    onSelectPlaylist: (String?) -> Unit = {},
-    onPlaylistBack: () -> Unit = { onSelectPlaylist(null) },
+    onSelectPlaylist: (String) -> Unit = {},
+    onPlaylistBack: () -> Unit = {},
 ) {
     val heroArtwork = state.shelves.firstOrNull()?.rows?.firstOrNull()?.artworkUrl
     val palette = rememberArtworkPaletteValue(artworkKey = heroArtwork)
@@ -317,27 +319,40 @@ fun MusicHomeScreen(
         }
     }
 
-    playlists.firstOrNull { it.id == selectedPlaylistId }?.let { playlist ->
-        LocalPlaylistDetail(
-            playlist = playlist,
-            repository = playlistRepository,
-            onBack = onPlaylistBack,
-            onPlayTracks = onPlayTracks,
-            onOptions = onOptions,
-            bottomBar = {
-                if (state.nowPlayingId != null) NowPlayingStrip(
-                    title = state.nowPlayingTitle ?: "Now playing", artist = state.nowPlayingArtist,
-                    artworkUrl = state.nowPlayingArtworkUrl, isPlaying = state.isPlaying,
-                    isLoading = state.isResolving || state.isBuffering,
-                    onClick = { if (!state.isResolving) onOpenPlayer() },
-                    onTogglePlayPause = onTogglePlayPause, onPrevious = onPrevious, onNext = onNext,
-                    canGoPrevious = !state.isResolving && state.canGoPrevious,
-                    canGoNext = !state.isResolving && state.canGoNext,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            },
-            bottomStripVisible = state.nowPlayingId != null,
-        )
+    if (selectedPlaylistId != null) {
+        // System back must close an open local playlist instead of popping the whole Music tab.
+        BackHandler { onPlaylistBack() }
+        val selectedPlaylist = playlists.firstOrNull { it.id == selectedPlaylistId }
+        if (selectedPlaylist != null) {
+            LocalPlaylistDetail(
+                playlist = selectedPlaylist,
+                repository = playlistRepository,
+                onBack = onPlaylistBack,
+                onPlayTracks = onPlayTracks,
+                onOptions = onOptions,
+                bottomBar = {
+                    if (state.nowPlayingId != null) NowPlayingStrip(
+                        title = state.nowPlayingTitle ?: "Now playing", artist = state.nowPlayingArtist,
+                        artworkUrl = state.nowPlayingArtworkUrl, isPlaying = state.isPlaying,
+                        isLoading = state.isResolving || state.isBuffering,
+                        onClick = { if (!state.isResolving) onOpenPlayer() },
+                        onTogglePlayPause = onTogglePlayPause, onPrevious = onPrevious, onNext = onNext,
+                        canGoPrevious = !state.isResolving && state.canGoPrevious,
+                        canGoNext = !state.isResolving && state.canGoNext,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                },
+                bottomStripVisible = state.nowPlayingId != null,
+            )
+        } else if (playlists.isEmpty()) {
+            // Playlists not loaded yet (or selected one deleted): keep the detail slot blank so the home list doesn't flash underneath.
+            Box(Modifier.fillMaxSize().background(AurisBackground))
+        } else {
+            // If the selected playlist disappears while open, dismiss the detail rather than leaving a dangling id.
+            LaunchedEffect(selectedPlaylistId) {
+                onPlaylistBack()
+            }
+        }
     }
 }
 
