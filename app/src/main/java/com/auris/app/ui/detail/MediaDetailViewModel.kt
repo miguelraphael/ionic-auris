@@ -155,7 +155,8 @@ class MediaDetailViewModel(
         viewModelScope.launch {
             val existing = runCatching {
                 libraryRepository.findBySource(entry.mediaType, entry.sourceId, entry.sourceKey)
-            }.getOrNull() ?: return@launch
+            }.getOrNull()
+            if (existing == null || existing.isDeleted) return@launch
             currentEntry = existing
             _state.value = _state.value.copy(
                 isSaved = true,
@@ -232,7 +233,7 @@ class MediaDetailViewModel(
                 // Re-check: a row saved since this preview was seeded (or a double-tap
                 // racing the seed check) must flip to saved without upserting again.
                 val existing = libraryRepository.findBySource(row.mediaType, row.sourceId, row.sourceKey)
-                if (existing != null) {
+                if (existing != null && !existing.isDeleted) {
                     currentEntry = existing
                     previewEntry = existing
                     _state.value = _state.value.copy(
