@@ -207,10 +207,17 @@ fun SettingsScreen(
                             status = status,
                             onViewRelease = {
                                 runCatching {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(status.htmlUrl)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    // html_url comes from the release JSON; only launch
+                                    // https github.com URLs.
+                                    if (com.auris.app.core.network.HttpsUrl.isAllowed(
+                                            status.htmlUrl, setOf("github.com"),
+                                        )
+                                    ) {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(status.htmlUrl)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
                                     }
-                                    context.startActivity(intent)
                                 }
                             },
                         )

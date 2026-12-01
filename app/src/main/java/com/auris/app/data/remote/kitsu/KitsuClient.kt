@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.kitsu
 
+import com.auris.app.core.network.BoundedBody
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -238,7 +239,7 @@ class KitsuClient(
             .build()
 
         client.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
+            val body = BoundedBody.string(response)
 
             if (!response.isSuccessful) {
                 throw IOException(httpFailure(response.code, body, url))

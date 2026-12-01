@@ -106,7 +106,7 @@ class LibrarySyncWorkerTest {
         assertEquals(1, db.syncDao().nextPendingFor("account-a").single().attempts)
     }
 
-    @Test fun confirmedDeletePurgesUnitsAndEveryStaleQueuedWriteForOnlyThatEntry() = runTest {
+    @Test fun confirmedDeleteKeepsALocalTombstoneAndClearsUnitsAndStaleWrites() = runTest {
         val row = entry()
         val other = entry("other").copy(userId = "account-b")
         db.libraryDao().upsert(row)
@@ -120,13 +120,47 @@ class LibrarySyncWorkerTest {
 
         assertEquals(listOf(row.remoteId), remote.deleted)
         assertTrue(remote.uploaded.isEmpty())
-        assertNull(db.libraryDao().findById(row.id))
+        // The tombstone row stays so a later re-add of this identity knows the server
+        // row is deleted and must be recreated rather than upserted.
+        val tombstone = db.libraryDao().findById(row.id)!!
+        assertTrue(tombstone.isDeleted)
+        assertEquals(SyncState.SYNCED, tombstone.syncState)
         db.openHelper.writableDatabase.query("SELECT COUNT(*) FROM library_units WHERE entry_id = ?", arrayOf(row.id)).use {
             assertTrue(it.moveToFirst())
             assertEquals(0, it.getInt(0))
         }
         assertTrue(db.syncDao().nextPendingFor("account-a").isEmpty())
         assertEquals(1, db.syncDao().nextPendingFor("account-b").size)
+    }
+
+    @Test fun readdAfterDeleteRecreatesTheServerRowInsteadOfNoOpUpsert() = runTest {
+        val row = entry()
+        db.libraryDao().upsert(row)
+        repo.delete(row.id)
+        pass.push("account-a") // server now holds the tombstone
+        assertTrue(remote.deleted.single() == row.remoteId)
+
+        repo.upsert(entry()) // same source identity, re-added
+        val pending = db.syncDao().nextPendingFor("account-a").single()
+        assertEquals(SyncOp.RECREATE, pending.syncOp)
+
+        pass.push("account-a")
+
+        assertEquals(row.remoteId, remote.hardDeleted.single())
+        assertEquals(row.remoteId, remote.uploaded.single().remoteId)
+        assertEquals(SyncState.SYNCED, db.libraryDao().findById(row.id)!!.syncState)
+        assertTrue(db.syncDao().nextPendingFor("account-a").isEmpty())
+    }
+
+    @Test fun remoteTombstoneForUnknownTitleIsKeptSoAReaddCanUndelete() = runTest {
+        val row = entry() // never existed locally
+        remote.rows = listOf(row.copy(isDeleted = true, updatedAt = 500, remoteUpdatedAt = 500))
+
+        assertEquals(1, pass.pull("account-a"))
+
+        val tombstone = db.libraryDao().findById(row.id)!!
+        assertTrue(tombstone.isDeleted)
+        assertEquals(SyncState.SYNCED, tombstone.syncState)
     }
 
     @Test fun failedPushPullPreservesPendingLocalProgress() = runTest {
@@ -157,6 +191,34 @@ class LibrarySyncWorkerTest {
         assertEquals(123L, db.syncDao().currentSession()!!.lastPulledAt)
     }
 
+    @Test fun remoteTombstoneTombstonesTheLocalSyncedRow() = runTest {
+        val row = entry()
+        db.libraryDao().upsert(row)
+        // Device A deleted the entry; device B must not resurrect it on pull.
+        remote.rows = listOf(row.copy(isDeleted = true, updatedAt = 500, remoteUpdatedAt = 500))
+
+        assertEquals(1, pass.pull("account-a"))
+
+        val tombstone = db.libraryDao().findById(row.id)!!
+        assertTrue(tombstone.isDeleted)
+        assertEquals(SyncState.SYNCED, tombstone.syncState)
+        assertTrue(db.syncDao().nextPendingFor("account-a").isEmpty())
+    }
+
+    @Test fun staleEditPushBeforeTombstonePullCannotResurrectTheEntry() = runTest {
+        val row = entry()
+        db.libraryDao().upsert(row)
+        repo.setFavorite(row.id, true) // stale edit, pushed before the tombstone arrives
+        assertEquals(1, pass.push("account-a"))
+        remote.rows = listOf(row.copy(isDeleted = true, isFavorite = false, updatedAt = 500, remoteUpdatedAt = 500))
+
+        pass.pull("account-a")
+
+        val tombstone = db.libraryDao().findById(row.id)!!
+        assertTrue(tombstone.isDeleted)
+        assertTrue(db.syncDao().nextPendingFor("account-a").isEmpty())
+    }
+
     @Test fun cancellationIsNotRecordedAsARetryableRowFailure() = runTest {
         val row = entry()
         db.libraryDao().upsert(row)
@@ -173,6 +235,7 @@ class LibrarySyncWorkerTest {
         var rows = emptyList<LibraryEntryEntity>()
         val uploaded = mutableListOf<LibraryEntryEntity>()
         val deleted = mutableListOf<String>()
+        val hardDeleted = mutableListOf<String>()
         var upsertFailure: Exception? = null
         var deleteFailure: Exception? = null
         var fetchFailure: Exception? = null
@@ -181,9 +244,13 @@ class LibrarySyncWorkerTest {
             upsertFailure?.let { throw it }
             uploaded += entry
         }
-        override suspend fun deleteEntry(userId: String, entryId: String) {
+        override suspend fun deleteEntry(userId: String, entry: LibraryEntryEntity) {
             deleteFailure?.let { throw it }
-            deleted += entryId
+            deleted += entry.remoteId
+        }
+        override suspend fun deleteRow(userId: String, entryId: String) {
+            deleteFailure?.let { throw it }
+            hardDeleted += entryId
         }
         override suspend fun deleteAllEntries(userId: String) = Unit
         override suspend fun fetchEntries(userId: String, since: Long?): List<LibraryEntryEntity> {

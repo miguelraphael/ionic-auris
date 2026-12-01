@@ -86,7 +86,7 @@ interface LibraryDao {
     fun observeFavorites(): Flow<List<LibraryEntryEntity>>
 
     @Transaction
-    @Query("SELECT * FROM library_entries WHERE user_id = (SELECT user_id FROM sync_sessions LIMIT 1) AND id = :id")
+    @Query("SELECT * FROM library_entries WHERE user_id = (SELECT user_id FROM sync_sessions LIMIT 1) AND id = :id AND is_deleted = 0")
     fun observeById(id: String): Flow<LibraryEntryEntity?>
 
     @Transaction

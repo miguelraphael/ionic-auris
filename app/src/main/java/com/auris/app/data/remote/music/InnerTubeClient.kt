@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.music
 
+import com.auris.app.core.network.BoundedBody
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -284,7 +285,7 @@ class InnerTubeClient(
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
-                val text = response.body?.string().orEmpty()
+                val text = BoundedBody.string(response)
 
                 if (!response.isSuccessful) {
                     throw IOException("InnerTube $endpoint returned HTTP ${response.code}")

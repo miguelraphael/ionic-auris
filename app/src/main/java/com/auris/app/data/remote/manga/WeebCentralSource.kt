@@ -1,6 +1,8 @@
 package com.auris.app.data.remote.manga
 
+import com.auris.app.core.network.BoundedBody
 import com.auris.app.core.model.MediaType
+import com.auris.app.core.network.HttpsUrl
 import com.auris.app.source.*
 import eu.kanade.tachiyomi.source.model.FilterList
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +80,7 @@ class WeebCentralSource(
     }
 
     override suspend fun details(entry: SourceItem): SourceItem {
-        val seriesUrl = site.resolve(entry.url.removePrefix("/")) ?: site.resolve(entry.url)
+        val seriesUrl = HttpsUrl.resolve(site, entry.url.removePrefix("/")) ?: HttpsUrl.resolve(site, entry.url)
             ?: throw IOException("Invalid Weeb Central series path: ${entry.url}")
         val doc = get(seriesUrl)
         val title = doc.selectFirst("h1")?.text()?.takeIf { it.isNotBlank() } ?: entry.title
@@ -134,6 +136,8 @@ class WeebCentralSource(
         val doc = get(url)
         val images = doc.select("#chapter-images img[src], section[x-data~=scroll] img[src]")
         return images.mapNotNull { it.attr("abs:src").takeIf(String::isNotBlank) }
+            // https-only image URLs, like the other sources.
+            .filter { it.startsWith("https://") }
             .mapIndexed { index, imgUrl ->
                 Page(
                     index = index,
@@ -204,7 +208,7 @@ class WeebCentralSource(
             if (!response.isSuccessful) {
                 throw IOException("Weeb Central request failed (HTTP ${response.code})")
             }
-            val body = response.body?.string() ?: throw IOException("Empty Weeb Central response")
+            val body = BoundedBody.string(response)
             Jsoup.parse(body, site.toString())
         }
     }

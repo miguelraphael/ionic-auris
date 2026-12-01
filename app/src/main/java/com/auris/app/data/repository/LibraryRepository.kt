@@ -92,15 +92,19 @@ class LibraryRepository(
                 .joinToString("") { "${it.length}:$it" }.toByteArray(Charsets.UTF_8)
         ).toString() else entry.id
         require(!libraryDao.belongsToOtherOwner(id, owner)) { "Entry belongs to another account" }
+        // Re-adding a locally tombstoned identity: the server row is a tombstone, so the
+        // push must recreate it (hard delete + insert) instead of plain-upserting.
+        val readded = existing?.isDeleted == true
         val stamped = entry.copy(
             id = id,
             remoteId = existing?.remoteId ?: if (entry.userId == null) id else entry.remoteId,
             userId = owner,
+            isDeleted = false,
             syncState = SyncState.PENDING_UPLOAD,
             updatedAt = System.currentTimeMillis(),
         )
         libraryDao.upsert(stamped)
-        queue(stamped, SyncOp.UPSERT)
+        queue(stamped, if (readded) SyncOp.RECREATE else SyncOp.UPSERT)
         requestSync()
         stamped
     }
@@ -116,6 +120,30 @@ class LibraryRepository(
         require(entries.all { it.userId == owner }) { "Cannot import another account's entries" }
         val mapped = entries.mapNotNull { entry ->
             val existing = libraryDao.findBySourceIdentity(entry.mediaType, entry.sourceId, entry.sourceKey)
+            // A server tombstone wins over any live local row: the delete already happened
+            // on the server, so keeping (or pushing) a stale edit would resurrect the entry.
+            // The tombstone row is KEPT locally so a later re-add of this identity knows to
+            // recreate the server row instead of plain-upserting into the trigger.
+            if (entry.isDeleted) {
+                val localId = existing?.id ?: if (libraryDao.belongsToOtherOwner(entry.id, owner)) {
+                    java.util.UUID.nameUUIDFromBytes("$owner:remote:${entry.remoteId}".toByteArray(Charsets.UTF_8)).toString()
+                } else entry.id
+                require(!libraryDao.belongsToOtherOwner(localId, owner)) { "Conflicting account identity" }
+                val tombstone = if (existing != null) {
+                    existing.copy(
+                        isDeleted = true,
+                        syncState = SyncState.SYNCED,
+                        updatedAt = System.currentTimeMillis(),
+                        remoteUpdatedAt = entry.remoteUpdatedAt,
+                    )
+                } else {
+                    entry.copy(id = localId, userId = owner, syncState = SyncState.SYNCED)
+                }
+                libraryDao.upsert(tombstone)
+                libraryDao.deleteTombstoneUnits(localId)
+                libraryDao.deleteTombstoneOutbox(localId)
+                return@mapNotNull null
+            }
             // Never let a stale pull undo a pending local write, especially a delete.
             if (existing != null && (existing.isDeleted || existing.syncState != SyncState.SYNCED)) {
                 return@mapNotNull null

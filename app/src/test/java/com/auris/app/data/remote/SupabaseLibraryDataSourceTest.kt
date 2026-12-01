@@ -82,6 +82,34 @@ class SupabaseLibraryDataSourceTest {
         assertEquals(3, server.requestCount)
     }
 
+    @Test
+    fun deleteSendsATombstoneUpsertInsteadOfARowDelete() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        val entity = com.auris.app.data.local.entity.LibraryEntryEntity(
+            userId = "account-a", mediaType = com.auris.app.core.model.MediaType.MUSIC,
+            sourceId = "innertube", sourceKey = "1", title = "Track 1",
+            remoteId = "00001", isDeleted = true,
+        )
+
+        remote.deleteEntry("account-a", entity)
+
+        val recorded = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertTrue(recorded.method != "DELETE")
+        val body = recorded.body.readUtf8()
+        assertTrue(body.contains("\"deleted\":true"))
+        assertTrue(body.contains("\"id\":\"00001\""))
+    }
+
+    @Test
+    fun tombstoneRowsAreImportedAsDeletedEntities() = runTest {
+        page(listOf(row(1).copy(deleted = true)))
+        page(emptyList())
+
+        val all = remote.fetchEntries("account-a", null)
+
+        assertTrue(all.single().isDeleted)
+    }
+
     @Test fun malformedTimestampFailsInsteadOfSubstitutingWallClockWatermark() = runTest {
         page(listOf(row(1, "not-a-time")))
         try {

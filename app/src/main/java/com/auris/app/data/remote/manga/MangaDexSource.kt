@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.manga
 
+import com.auris.app.core.network.BoundedBody
 import com.auris.app.core.model.MediaType
 import com.auris.app.source.*
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -146,7 +147,7 @@ class MangaDexSource(
                 404 -> "This manga or chapter is no longer available on MangaDex."
                 else -> "MangaDex request failed (HTTP ${response.code})"
             })
-            val body = response.body?.string() ?: throw IOException("Empty MangaDex response")
+            val body = BoundedBody.string(response)
             val result = Json.parseToJsonElement(body).jsonObject
             if (result.string("result") != "ok") throw IOException("MangaDex could not complete this request")
             result

@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.manga
 
+import com.auris.app.core.network.BoundedBody
 import com.auris.app.core.model.MediaType
 import com.auris.app.source.*
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -9,6 +10,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import com.auris.app.core.network.HttpsUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -142,7 +144,9 @@ class AsuraScansSource(
 
     override suspend fun pages(entry: SourceItem, unit: SourceUnit): List<Page> {
         val chapterUrl = if (unit.url.startsWith("http://") || unit.url.startsWith("https://")) {
-            unit.url.toHttpUrl()
+            // Same https-only rule as MangaDex/MangaPill: an absolute http chapter URL
+            // from the source is rejected rather than fetched over cleartext.
+            unit.url.toHttpUrl().takeIf { it.isHttps } ?: throw IOException("Insecure chapter URL")
         } else {
             site.resolve(unit.url)
                 ?: (baseUrl + if (unit.url.startsWith("/")) unit.url else "/${unit.url}").toHttpUrl()
@@ -161,8 +165,8 @@ class AsuraScansSource(
             val src = img.attr("src").takeIf(String::isNotBlank)
                 ?: img.attr("data-src").takeIf(String::isNotBlank)
                 ?: return@mapNotNull null
-            val resolvedUrl = chapterUrl.resolve(src)?.toString()
-                ?: site.resolve(src)?.toString()
+            val resolvedUrl = HttpsUrl.resolve(chapterUrl, src)?.toString()
+                ?: HttpsUrl.resolve(site, src)?.toString()
                 ?: src
             resolvedUrl
         }.distinct().mapIndexed { index, url ->
@@ -267,7 +271,7 @@ class AsuraScansSource(
                     }
                 )
             }
-            val body = response.body?.string() ?: throw IOException("Empty Asura Scans response")
+            val body = BoundedBody.string(response)
             val element = Json.parseToJsonElement(body)
             element as? JsonObject ?: throw IOException("Unexpected JSON response from Asura Scans")
         }
@@ -286,7 +290,7 @@ class AsuraScansSource(
             if (!response.isSuccessful) {
                 throw IOException("Asura Scans request failed (HTTP ${response.code})")
             }
-            val body = response.body?.string() ?: throw IOException("Empty Asura Scans response")
+            val body = BoundedBody.string(response) ?: throw IOException("Empty Asura Scans response")
             Jsoup.parse(body, url.toString())
         }
     }

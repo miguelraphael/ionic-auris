@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.music
 
+import com.auris.app.core.network.BoundedBody
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -201,7 +202,7 @@ class MusicStreamProbe(
         if (!visitorData.isNullOrBlank()) builder.header("X-Goog-Visitor-Id", visitorData)
 
         val response = httpClient.newCall(builder.build()).execute()
-        return response.use { it.code to it.body?.string().orEmpty() }
+        return response.use { it.code to BoundedBody.string(it) }
     }
 
     /** A client identity to try. Extras are raw JSON so a client can add fields without a model. */

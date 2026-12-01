@@ -39,7 +39,8 @@ import com.auris.app.data.sync.TransientSyncException
  *   categories    text[] not null default '{}',
  *   last_position_ms bigint not null default 0,
  *   created_at    timestamptz not null default now(),
- *   updated_at    timestamptz not null default now()
+ *   updated_at    timestamptz not null default now(),
+ *   deleted       boolean not null default false   -- tombstone for cross-device deletes
  * );
  * create unique index on library_entries (user_id, media_type, source_id, source_key);
  * create index on library_entries (user_id, updated_at desc);
@@ -52,7 +53,19 @@ interface SupabaseLibraryDataSource {
 
     suspend fun upsertEntry(userId: String, entry: LibraryEntryEntity)
 
-    suspend fun deleteEntry(userId: String, entryId: String)
+    /**
+     * Marks [entry] deleted on the server by upserting a tombstone row rather than
+     * deleting it: hard deletes are invisible to the other devices' pulls, so a stale
+     * edit from them would resurrect the entry. Requires [entry.isDeleted].
+     */
+    suspend fun deleteEntry(userId: String, entry: LibraryEntryEntity)
+
+    /**
+     * Hard-deletes the server row with [entryId], whatever its tombstone state. Used by
+     * RECREATE to remove a tombstone before re-inserting the row; the anti-undelete
+     * trigger only guards updates, not deletes.
+     */
+    suspend fun deleteRow(userId: String, entryId: String)
 
     /**
      * Deletes every row owned by [userId]. Used by account deletion, where

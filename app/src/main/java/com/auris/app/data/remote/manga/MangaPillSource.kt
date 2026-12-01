@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.manga
 
+import com.auris.app.core.network.BoundedBody
 import com.auris.app.core.model.MediaType
 import com.auris.app.source.*
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -112,7 +113,7 @@ class MangaPillSource(
             .header("Referer", site.toString()).build()).execute().use { response ->
             coroutineContext.ensureActive()
             if (!response.isSuccessful) throw IOException("MangaPill request failed (HTTP ${response.code})")
-            Jsoup.parse(response.body?.string() ?: throw IOException("Empty MangaPill response"), site.toString())
+            Jsoup.parse(BoundedBody.string(response), site.toString())
         }
     }
     companion object { const val ID = "mangapill" }

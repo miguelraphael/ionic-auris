@@ -103,15 +103,35 @@ internal class LibrarySyncPass(
                         syncDao.markEntriesSynced(listOf(owned.id), System.currentTimeMillis())
                     }
 
+                    SyncOp.RECREATE -> {
+                        val owned = libraryDao.findById(op.entityId)
+                        if (owned == null || owned.isDeleted) {
+                            syncDao.dequeue(op.id)
+                            continue
+                        }
+                        require(owned.userId == userId) { "Entry belongs to another account" }
+                        // The server row is the tombstone of the earlier delete; the
+                        // anti-undelete trigger would skip a plain upsert. Remove it, then
+                        // insert the re-added row. A retry after a mid-op failure converges:
+                        // the delete is a no-op once the row is gone.
+                        remote.deleteRow(userId, owned.remoteId)
+                        remote.upsertEntry(userId, owned)
+                        syncDao.markEntriesSynced(listOf(owned.id), System.currentTimeMillis())
+                    }
+
                     SyncOp.DELETE -> {
                         val entry = libraryDao.findById(op.entityId)
                         if (entry == null || !entry.isDeleted) {
                             syncDao.dequeue(op.id)
                             continue
                         }
-                        remote.deleteEntry(userId, entry.remoteId)
-                        // Clear every stale write for this title before removing its owner row.
-                        libraryDao.purgeTombstone(entry.id)
+                        remote.deleteEntry(userId, entry)
+                        // Clear every stale write for this title and drop its units, but keep
+                        // the tombstone row itself: a later re-add of this identity must know
+                        // the server row is deleted and needs RECREATE, not a plain upsert.
+                        libraryDao.deleteTombstoneUnits(entry.id)
+                        libraryDao.deleteTombstoneOutbox(entry.id)
+                        syncDao.markEntriesSynced(listOf(entry.id), System.currentTimeMillis())
                     }
 
                     else -> Unit // Unknown op from a newer app version: drop it.

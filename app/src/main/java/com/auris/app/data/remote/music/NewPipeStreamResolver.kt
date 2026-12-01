@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.music
 
+import com.auris.app.core.network.BoundedBody
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -259,7 +260,7 @@ internal class OkHttpDownloader(private val client: OkHttpClient) : Downloader()
                 response.code,
                 response.message,
                 response.headers.toMultimap(),
-                response.body?.string().orEmpty(),
+                BoundedBody.string(response),
                 response.request.url.toString(),
             )
         }

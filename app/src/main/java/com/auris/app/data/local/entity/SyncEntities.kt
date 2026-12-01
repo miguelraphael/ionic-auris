@@ -64,6 +64,13 @@ object SyncOp {
     const val UPSERT = "UPSERT"
     const val DELETE = "DELETE"
     const val PUSH_PROGRESS = "PUSH_PROGRESS"
+
+    /**
+     * Re-adding a deleted identity: the server row is a tombstone, so a plain upsert
+     * would be skipped by the anti-undelete trigger. The worker hard-deletes the
+     * tombstone first, then inserts the re-added row.
+     */
+    const val RECREATE = "RECREATE"
 }
 
 /**

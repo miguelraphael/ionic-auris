@@ -16,3 +16,15 @@ SELECT grantee, privilege_type
 FROM information_schema.role_table_grants
 WHERE table_schema = 'public' AND table_name = 'library_entries'
   AND grantee IN ('anon', 'authenticated');
+
+-- Tombstone propagation (docs/security/2026-11-17-library-tombstones.sql):
+-- the column, the anti-un-delete trigger, and the partial identity index must all exist.
+SELECT column_name, column_default, is_nullable
+FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'library_entries' AND column_name = 'deleted';
+
+SELECT tgname FROM pg_trigger
+WHERE tgrelid = 'public.library_entries'::regclass AND NOT tgisinternal;
+
+SELECT indexname, indexdef FROM pg_indexes
+WHERE schemaname = 'public' AND tablename = 'library_entries';

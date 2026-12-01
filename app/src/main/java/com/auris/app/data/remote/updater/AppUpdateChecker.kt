@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.updater
 
+import com.auris.app.core.network.BoundedBody
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
@@ -146,7 +147,7 @@ class AppUpdateChecker(
 
         httpClient.newCall(request).execute().use { response ->
             if (response.isSuccessful) {
-                val bodyStr = response.body?.string() ?: return null
+                val bodyStr = BoundedBody.string(response)
                 return parseReleaseJson(bodyStr)
             } else if (response.code == 404 && apiUrl.endsWith("/latest")) {
                 val fallbackUrl = apiUrl.removeSuffix("/latest")
@@ -157,7 +158,7 @@ class AppUpdateChecker(
                     .build()
                 httpClient.newCall(fallbackReq).execute().use { fallbackResp ->
                     if (fallbackResp.isSuccessful) {
-                        val fallbackBody = fallbackResp.body?.string() ?: return null
+                        val fallbackBody = BoundedBody.string(fallbackResp)
                         val array = Json.parseToJsonElement(fallbackBody).jsonArray
                         if (array.isNotEmpty()) {
                             val firstObj = array[0].jsonObject

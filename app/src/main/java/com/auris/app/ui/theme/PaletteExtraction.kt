@@ -3,7 +3,7 @@ package com.auris.app.ui.theme
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
-import coil.ImageLoader
+import coil.Coil
 import coil.request.ImageRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,7 +96,9 @@ fun rememberArtworkPaletteValue(
 private suspend fun loadArtworkBitmap(url: String): Bitmap? {
     val context = CoilContextHolder.context ?: return null
     return runCatching {
-        ImageLoader(context)
+        // Coil's app-global singleton (AurisApplication.newImageLoader), not a fresh
+        // loader per call: a new ImageLoader builds its own OkHttp client and caches.
+        Coil.imageLoader(context)
             .execute(ImageRequest.Builder(context).data(url).size(PALETTE_SAMPLE_PX).build())
             .drawable
             ?.let { it as? BitmapDrawable }

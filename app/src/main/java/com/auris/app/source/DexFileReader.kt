@@ -42,7 +42,9 @@ class DexFileReader(private val path: String) {
                 for (entry in zip.entries()) {
                     if (!entry.name.startsWith("classes") || !entry.name.endsWith(".dex")) continue
 
-                    val out = File(tmpDir, "auris-${entry.name}-${System.nanoTime()}")
+                    // createTempFile sanitizes the name: the raw dex entry name can contain
+                    // "/" or "..", which must never reach a path join.
+                    val out = File.createTempFile("auris-dex", ".dex", tmpDir)
                     try {
                         var entryBytes = 0L
                         zip.getInputStream(entry).use { input ->

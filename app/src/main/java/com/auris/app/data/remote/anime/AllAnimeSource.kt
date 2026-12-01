@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.anime
 
+import com.auris.app.core.network.BoundedBody
 import com.auris.app.core.model.MediaType
 import com.auris.app.source.*
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -284,7 +285,7 @@ class AllAnimeSource(
             runCatching {
                 client.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) return@use emptyList()
-                    val body = resp.body?.string() ?: return@use emptyList()
+                    val body = BoundedBody.string(resp)
                     val root = json.parseToJsonElement(body).jsonObjectOrNull ?: return@use emptyList()
                     val links = root["links"].jsonArrayOrNull ?: return@use emptyList()
                     val list = mutableListOf<StreamTarget>()
@@ -339,7 +340,7 @@ class AllAnimeSource(
             runCatching {
                 client.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
-                    val html = resp.body?.string() ?: return@use null
+                    val html = BoundedBody.string(resp)
                     val mp4Match = Regex("""player\.src\(\s*(?:\{\s*type:[^,]+,\s*src:\s*)?["'](https?://[^"']+\.mp4[^"']*)["']""").find(html)
                         ?: Regex("""src:\s*["'](https?://[^"']+\.mp4[^"']*)["']""").find(html)
                     val directUrl = mp4Match?.groupValues?.get(1) ?: return@use null
@@ -369,7 +370,7 @@ class AllAnimeSource(
             runCatching {
                 client.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
-                    val html = resp.body?.string() ?: return@use null
+                    val html = BoundedBody.string(resp) ?: return@use null
                     val unpacked = JsUnpacker.unpack(html)
                     val m3u8Match = Regex("""(?:sources|file|source)\s*:\s*(?:\[\s*\{\s*file:\s*)?["'](https?://[^"']+\.m3u8[^"']*)["']""").find(unpacked)
                         ?: Regex("""["'](https?://[^"']+\.m3u8[^"']*)["']""").find(unpacked)
@@ -424,7 +425,7 @@ class AllAnimeSource(
                 if (!it.isSuccessful) {
                     throw IOException("AllAnime API request failed: HTTP ${it.code}")
                 }
-                it.body?.string() ?: throw IOException("Empty response from AllAnime API")
+                BoundedBody.string(it)
             }
         }
     }

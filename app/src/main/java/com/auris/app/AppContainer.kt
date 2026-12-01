@@ -128,15 +128,10 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     private val ioDispatcher: CoroutineDispatcher get() = Dispatchers.IO
 
     override val supabaseClient: SupabaseClient by lazy {
-        check(BuildConfig.SUPABASE_URL.isNotBlank()) {
-            "SUPABASE_URL is not set. Add SUPABASE_URL / SUPABASE_ANON_KEY to " +
-                "local.properties (see local.properties.example)."
-        }
         createSupabaseClient(
-            // supabase-kt wants a bare host, not a URL with a scheme.
-            supabaseUrl = BuildConfig.SUPABASE_URL.removePrefix("https://")
-                .removePrefix("http://")
-                .trimEnd('/'),
+            // supabase-kt wants a bare host, not a URL with a scheme; the helper is
+            // fail-closed on non-https so tokens never cross an unencrypted channel.
+            supabaseUrl = com.auris.app.core.network.SupabaseUrl.bareHost(BuildConfig.SUPABASE_URL),
             supabaseKey = BuildConfig.SUPABASE_ANON_KEY,
         ) {
             // Auth owns session persistence and access-token refresh, so the sync worker

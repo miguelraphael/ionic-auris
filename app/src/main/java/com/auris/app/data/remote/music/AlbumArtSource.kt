@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.music
 
+import com.auris.app.core.network.BoundedBody
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -105,7 +106,7 @@ class ITunesAlbumArtSource(
                 android.util.Log.d(TAG, "iTunes answered ${response.code} for \"$term\"")
                 return null
             }
-            val body = response.body?.string().orEmpty()
+            val body = BoundedBody.string(response)
             val results = json.decodeFromString<ITunesSearchResponse>(body).results
             bestMatch(results, title, artist)
                 ?.artworkUrl100

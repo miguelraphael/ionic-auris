@@ -41,7 +41,8 @@ class AuthSessionGateTest {
             } as Auth
             val remote = object : SupabaseLibraryDataSource {
                 override suspend fun upsertEntry(userId: String, entry: LibraryEntryEntity) = error("No network expected")
-                override suspend fun deleteEntry(userId: String, entryId: String) = error("No network expected")
+                override suspend fun deleteEntry(userId: String, entry: LibraryEntryEntity) = error("No network expected")
+                override suspend fun deleteRow(userId: String, entryId: String) = error("No network expected")
                 override suspend fun deleteAllEntries(userId: String) = error("No network expected")
                 override suspend fun fetchEntries(userId: String, since: Long?): List<LibraryEntryEntity> = error("No network expected")
             }

@@ -41,9 +41,23 @@ class SupabaseLibraryDataSourceImpl(
         }
     }
 
-    override suspend fun deleteEntry(userId: String, entryId: String) {
+    /**
+     * Tombstone upsert instead of a row DELETE: a hard delete leaves no trace, so other
+     * devices never learn of it and a stale edit from them resurrects the entry.
+     */
+    override suspend fun deleteEntry(userId: String, entry: LibraryEntryEntity) {
+        require(entry.isDeleted) { "deleteEntry requires a tombstoned row" }
         withContext(Dispatchers.IO) {
-            call("delete $entryId") {
+            val row = entry.toRow(userId, System.currentTimeMillis())
+            call("delete ${entry.remoteId}") {
+                postgrest.from(TABLE).upsert(row)
+            }
+        }
+    }
+
+    override suspend fun deleteRow(userId: String, entryId: String) {
+        withContext(Dispatchers.IO) {
+            call("delete row $entryId") {
                 postgrest.from(TABLE).delete {
                     filter {
                         eq("id", entryId)

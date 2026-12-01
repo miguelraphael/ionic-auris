@@ -72,6 +72,17 @@ class LibraryRowMapperTest {
     }
 
     @Test
+    fun deletedFlagCrossesTheWireBothWays() {
+        val row = entry().copy(isDeleted = true).toRow("user-1", 1_700_000_000_000L)
+        assertTrue(row.deleted)
+        assertTrue(row.toEntity().isDeleted)
+
+        val live = entry().toRow("user-1", 1_700_000_000_000L)
+        assertTrue(!live.deleted)
+        assertTrue(!live.toEntity().isDeleted)
+    }
+
+    @Test
     fun unparseableTimestampsFallBackToNow() {
         val row = entry().toRow("user-1", 1_700_000_000_000L)
             .copy(createdAt = "not-a-time", updatedAt = null)

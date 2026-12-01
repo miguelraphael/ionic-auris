@@ -51,6 +51,8 @@ data class LibraryEntryRow(
     @SerialName("last_position_ms") val lastPositionMs: Long = 0L,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+    /** Server tombstone: deletes propagate to every device through the pull. */
+    @SerialName("deleted") val deleted: Boolean = false,
 )
 
 /**
@@ -88,6 +90,7 @@ fun LibraryEntryEntity.toRow(userId: String, now: InstantMillis): LibraryEntryRo
         lastPositionMs = lastPositionMs,
         createdAt = iso8601(createdAt),
         updatedAt = iso8601(now),
+        deleted = isDeleted,
     )
 }
 
@@ -126,6 +129,7 @@ fun LibraryEntryRow.toEntity(): LibraryEntryEntity = LibraryEntryEntity(
         runCatching { LibraryCategory.valueOf(it) }.getOrNull()
     },
     lastPositionMs = lastPositionMs,
+    isDeleted = deleted,
     syncState = SyncState.SYNCED,
     createdAt = parseInstant(createdAt),
     updatedAt = parseInstant(updatedAt),

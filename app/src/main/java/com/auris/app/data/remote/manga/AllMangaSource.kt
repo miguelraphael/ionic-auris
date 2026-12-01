@@ -1,5 +1,6 @@
 package com.auris.app.data.remote.manga
 
+import com.auris.app.core.network.BoundedBody
 import com.auris.app.core.model.MediaType
 import com.auris.app.source.*
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -221,7 +222,9 @@ class AllMangaSource(
 
     private fun formatImageUrl(url: String?): String? {
         if (url.isNullOrBlank()) return null
-        if (url.startsWith("http://") || url.startsWith("https://")) return url
+        // https-only, like the other sources: never emit a cleartext image URL.
+        if (url.startsWith("https://")) return url
+        if (url.startsWith("http://")) return null
         if (url.startsWith("//")) return "https:$url"
         return "$IMAGE_PREFIX${url.removePrefix("/")}"
     }
@@ -270,7 +273,7 @@ class AllMangaSource(
             if (!it.isSuccessful) {
                 throw IOException("AllManga API request failed: HTTP ${it.code}")
             }
-            it.body?.string() ?: throw IOException("Empty response from AllManga API")
+            BoundedBody.string(it)
         }
     }
 
