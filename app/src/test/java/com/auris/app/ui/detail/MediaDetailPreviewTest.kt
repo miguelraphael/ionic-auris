@@ -27,24 +27,48 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assert.*
-import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 import java.lang.reflect.Proxy
+import java.util.concurrent.Executors
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MediaDetailPreviewTest {
-    private val dispatcher = UnconfinedTestDispatcher()
     private val upserts = mutableListOf<LibraryEntryEntity>()
     private val kitsuWrites = mutableListOf<LibraryEntryEntity>()
     private val persistedUnits = mutableListOf<List<LibraryUnitEntity>>()
+    // Completed by persistUnits on the Main thread; awaiting it gives the read of
+    // persistedUnits a happens-before edge the state flow does not provide.
+    private val unitsPersisted = CompletableDeferred<Unit>()
     private var updateProgressCalls = 0
     private var updateUnitProgressCalls = 0
     private var sessionUserId: String? = "user-1"
     private var vm: MediaDetailViewModel? = null
 
-    @Before fun setup() { Dispatchers.setMain(dispatcher) }
-    @After fun teardown() { vm?.viewModelScope?.cancel(); Dispatchers.resetMain() }
+    // Single-threaded Main, like production, set once per class: per-test setMain/resetMain
+    // races stragglers still dispatching from the previous test (TestMainDispatcher forbids
+    // concurrent swap), and unconfined dispatch runs VM coroutines on pool threads, where
+    // concurrent `_state.value = _state.value.copy(...)` writes lose updates.
+    private class MainExecutorHolder {
+        val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    }
+
+    companion object {
+        private val main: MainExecutorHolder by lazy { MainExecutorHolder() }
+
+        @BeforeClass @JvmStatic fun classSetup() { Dispatchers.setMain(main.dispatcher) }
+
+        @AfterClass @JvmStatic fun classTeardown() {
+            // A straggler dispatch may still be in flight; the guard would throw here, and
+            // that dispatch is harmless to a class that is ending.
+            runCatching { Dispatchers.resetMain() }
+            main.dispatcher.close()
+        }
+    }
+
+    @After fun teardown() { vm?.viewModelScope?.cancel() }
 
     @Test fun previewShowsTransientKitsuRatingWithoutPersisting() = runBlocking {
         val model = createPreview()
@@ -82,6 +106,8 @@ class MediaDetailPreviewTest {
         val state = model.state.value
         assertTrue(state.isSaved)
         assertNotNull(state.savedEntryId)
+        // refreshUnits runs in a child coroutine launched after isSaved flips; wait for it.
+        withTimeout(5000) { unitsPersisted.await() }
         assertTrue("units must be persisted on save", persistedUnits.isNotEmpty())
     }
 
@@ -185,14 +211,12 @@ class MediaDetailPreviewTest {
         assertEquals(0, updateUnitProgressCalls)
     }
 
-    @Test fun previewOfAlreadySavedTitleShowsSavedState() = runTest {
+    @Test fun previewOfAlreadySavedTitleShowsSavedState() = runBlocking {
         val existing = savedRow()
         val model = createPreview(existing = existing)
 
-        // Real-time timeout: see ccbda1c; the test dispatcher's virtual clock won't fire withTimeout on a stuck flow.
-        val state = withContext(Dispatchers.Default) {
-            withTimeout(5000) { model.state.first { it.isSaved } }
-        }
+        withTimeout(5000) { model.state.first { it.isSaved } }
+        val state = model.state.value
         // Still the preview route, but already saved: no Save button.
         assertTrue(state.isPreview)
         assertTrue(state.isSaved)
@@ -201,12 +225,11 @@ class MediaDetailPreviewTest {
         assertTrue("preview entry must not upsert", upserts.isEmpty())
     }
 
-    @Test fun savePreviewOnAlreadySavedTitleDoesNotDuplicate() = runTest {
+    @Test fun savePreviewOnAlreadySavedTitleDoesNotDuplicate() = runBlocking {
         val existing = savedRow()
         val model = createPreview(existing = existing)
 
         model.savePreview()
-        testScheduler.advanceUntilIdle()
         withTimeout(5000) { model.state.first { it.isSaved } }
 
         assertTrue("already-saved row must not upsert again", upserts.isEmpty())
@@ -356,12 +379,13 @@ class MediaDetailPreviewTest {
         assertTrue("English fetch must not persist", kitsuWrites.isEmpty())
     }
 
-    @Test fun unitClickEnabledForAlreadySavedPreview() = runTest {
+    @Test fun unitClickEnabledForAlreadySavedPreview() = runBlocking {
         val existing = savedRow()
         val model = createPreview(existing = existing)
-        // Real-time timeout: see ccbda1c; virtual clock won't fire withTimeout on a stuck flow.
-        withContext(Dispatchers.Default) {
+        try {
             withTimeout(5000) { model.state.first { it.isSaved && it.units.isNotEmpty() } }
+        } catch (e: TimeoutCancellationException) {
+            throw e
         }
 
         var played = false
@@ -373,12 +397,9 @@ class MediaDetailPreviewTest {
         assertTrue("saved preview must not be inert", played)
     }
 
-    @Test fun previewAnimeUnitClickPlaysWithoutSaving() = runTest {
+    @Test fun previewAnimeUnitClickPlaysWithoutSaving() = runBlocking {
         val model = createPreview(mediaType = MediaType.ANIME)
-        // Real-time timeout: see ccbda1c; virtual clock won't fire withTimeout on a stuck flow.
-        withContext(Dispatchers.Default) {
-            withTimeout(5000) { model.state.first { it.units.isNotEmpty() } }
-        }
+        withTimeout(5000) { model.state.first { it.units.isNotEmpty() } }
         assertFalse(model.state.value.isSaved)
 
         var played = false
@@ -463,7 +484,7 @@ class MediaDetailPreviewTest {
         val registry = object : ExtensionSourceRegistry { override val sources = emptyList<LoadedSource>() }
         val content = ExtensionContentRepository(
             registry,
-            persistUnits = { _, units -> persistedUnits += units },
+            persistUnits = { _, units -> persistedUnits += units; unitsPersisted.complete(Unit) },
             log = { _, _ -> },
             builtInSources = listOf(source),
         )
@@ -537,7 +558,7 @@ class MediaDetailPreviewTest {
         val registry = object : ExtensionSourceRegistry { override val sources = emptyList<LoadedSource>() }
         val content = ExtensionContentRepository(
             registry,
-            persistUnits = { _, units -> persistedUnits += units },
+            persistUnits = { _, units -> persistedUnits += units; unitsPersisted.complete(Unit) },
             log = { _, _ -> },
             builtInSources = listOf(source),
         )
